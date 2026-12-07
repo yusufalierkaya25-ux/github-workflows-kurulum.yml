@@ -1,0 +1,170 @@
+name: Mod Dosyalarini Olustur
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dosyalari Olustur
+        run: |
+          mkdir -p src
+          cat << 'EOF' > mod.json
+          {
+          	"geode": "6.1.0",
+          	"gd": {
+          		"win": "2.2091",
+          		"android": "2.2091",
+          		"mac": "2.2091",
+          		"ios": "2.2091"
+          	},
+          	"id": "yusufalierkaya.android-tablet-fix",
+          	"name": "Android Tablet Fix",
+          	"version": "v1.0.0",
+          	"developer": "yusufalierkaya",
+          	"description": "Tabletlerde UI elemanlarini surukleyip istedigin gibi duzenlemenizi saglar."
+          }
+          EOF
+
+          cat << 'EOF' > CMakeLists.txt
+          cmake_minimum_required(VERSION 3.21)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+          project(AndroidTabletFix VERSION 1.0.0)
+
+          file(GLOB_RECURSE SOURCES src/*.cpp)
+          add_library(${PROJECT_NAME} SHARED ${SOURCES})
+
+          if (NOT DEFINED ENV{GEODE_SDK})
+              message(FATAL_ERROR "Unable to find Geode SDK!")
+          endif()
+
+          add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
+          setup_geode_mod(${PROJECT_NAME})
+          EOF
+
+          cat << 'EOF' > src/main.cpp
+          #include <Geode/Geode.hpp>
+          #include <Geode/modify/MenuLayer.hpp>
+
+          using namespace geode::prelude;
+
+          class $modify(TabletMenuLayer, MenuLayer) {
+              struct Fields {
+                  bool m_editMode = false;
+                  CCNode* m_draggedNode = nullptr;
+                  CCPoint m_touchOffset = {0, 0};
+                  CCLabelBMFont* m_statusLabel = nullptr;
+              };
+
+              bool init() {
+                  if (!MenuLayer::init()) return false;
+                  this->loadUIPositions();
+
+                  auto editSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn02_001.png");
+                  editSpr->setScale(0.75f);
+                  auto editBtn = CCMenuItemSpriteExtra::create(
+                      editSpr, this, menu_selector(TabletMenuLayer::onToggleEditMode)
+                  );
+
+                  auto editMenu = CCMenu::create();
+                  editMenu->setPosition({35.f, CCDirector::sharedDirector()->getWinSize().height - 35.f});
+                  editMenu->addChild(editBtn);
+                  editMenu->setID("tablet-fix-menu"_spr);
+                  this->addChild(editMenu, 100);
+
+                  m_fields->m_statusLabel = CCLabelBMFont::create("UI Duzenleme Modu: Ogeleri Surukle", "goldFont.fnt");
+                  m_fields->m_statusLabel->setScale(0.6f);
+                  m_fields->m_statusLabel->setPosition({
+                      CCDirector::sharedDirector()->getWinSize().width / 2.f,
+                      CCDirector::sharedDirector()->getWinSize().height - 25.f
+                  });
+                  m_fields->m_statusLabel->setVisible(false);
+                  this->addChild(m_fields->m_statusLabel, 100);
+
+                  this->setTouchEnabled(true);
+                  return true;
+              }
+
+              std::vector<std::string> getEditableIDs() {
+                  return {"main-menu", "bottom-menu", "right-side-menu", "social-media-menu", "profile-menu", "player-username", "main-title"};
+              }
+
+              void loadUIPositions() {
+                  auto mod = Mod::get();
+                  for (const auto& id : this->getEditableIDs()) {
+                      if (auto node = this->getChildByID(id)) {
+                          if (mod->hasSavedValue(id + "-x") && mod->hasSavedValue(id + "-y")) {
+                              node->setPosition({mod->getSavedValue<float>(id + "-x"), mod->getSavedValue<float>(id + "-y")});
+                          }
+                      }
+                  }
+              }
+
+              void saveUIPositions() {
+                  auto mod = Mod::get();
+                  for (const auto& id : this->getEditableIDs()) {
+                      if (auto node = this->getChildByID(id)) {
+                          mod->setSavedValue(id + "-x", node->getPositionX());
+                          mod->setSavedValue(id + "-y", node->getPositionY());
+                      }
+                  }
+              }
+
+              void onToggleEditMode(CCObject*) {
+                  m_fields->m_editMode = !m_fields->m_editMode;
+                  m_fields->m_statusLabel->setVisible(m_fields->m_editMode);
+                  if (!m_fields->m_editMode) {
+                      this->saveUIPositions();
+                      Notification::create("UI Konumlari Kaydedildi!", NotificationIcon::Success)->show();
+                  } else {
+                      Notification::create("UI Duzenleme Acik", NotificationIcon::Info)->show();
+                  }
+              }
+
+              bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+                  if (!m_fields->m_editMode) return MenuLayer::ccTouchBegan(touch, event);
+                  CCPoint touchPos = touch->getLocation();
+                  for (const auto& id : this->getEditableIDs()) {
+                      if (auto node = this->getChildByID(id)) {
+                          CCRect box = node->boundingBox();
+                          box.origin.x -= 25.f; box.origin.y -= 25.f;
+                          box.size.width += 50.f; box.size.height += 50.f;
+                          if (box.containsPoint(touchPos)) {
+                              m_fields->m_draggedNode = node;
+                              m_fields->m_touchOffset = ccpSub(node->getPosition(), touchPos);
+                              return true;
+                          }
+                      }
+                  }
+                  return true;
+              }
+
+              void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+                  if (m_fields->m_editMode && m_fields->m_draggedNode) {
+                      m_fields->m_draggedNode->setPosition(ccpAdd(touch->getLocation(), m_fields->m_touchOffset));
+                      return;
+                  }
+                  MenuLayer::ccTouchMoved(touch, event);
+              }
+
+              void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+                  if (m_fields->m_editMode) { m_fields->m_draggedNode = nullptr; return; }
+                  MenuLayer::ccTouchEnded(touch, event);
+              }
+          };
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add mod.json CMakeLists.txt src/main.cpp
+          git commit -m "Mod dosyalari otomatik olusturuldu" || exit 0
+          git push
