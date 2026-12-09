@@ -1,4 +1,4 @@
-name: Build Android Tablet Fix
+name: Build Move UI
 
 on:
   push:
@@ -14,6 +14,8 @@ jobs:
       - name: Dosyalari Hazirla
         run: |
           mkdir -p src
+          cp *.png logo.png 2>/dev/null || true
+
           cat << 'EOF' > mod.json
           {
           	"geode": "6.1.0",
@@ -23,11 +25,19 @@ jobs:
           		"mac": "2.2091",
           		"ios": "2.2091"
           	},
-          	"id": "yusufalierkaya.android-tablet-fix",
-          	"name": "Android Tablet Fix",
+          	"id": "zapzapdelican.move-ui",
+          	"name": "Move UI",
           	"version": "v1.0.0",
-          	"developer": "yusufalierkaya",
-          	"description": "Tabletlerde UI elemanlarini surukleyip istedigin gibi duzenlemenizi saglar."
+          	"developer": "ZapzapDelican",
+          	"description": "Tablet ve telefonlarda UI elemanlarini surukleyip istedigin gibi duzenlemenizi saglar.",
+          	"settings": {
+          		"edit-mode": {
+          			"type": "bool",
+          			"name": "UI Duzenleme Modu",
+          			"description": "Acildiginda ana menudeki ogeleri yesil kutulardan tutup surukleyebilirsiniz.",
+          			"default": false
+          		}
+          	}
           }
           EOF
 
@@ -36,7 +46,7 @@ jobs:
           set(CMAKE_CXX_STANDARD 20)
           set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-          project(AndroidTabletFix VERSION 1.0.0)
+          project(MoveUI VERSION 1.0.0)
 
           file(GLOB_RECURSE SOURCES src/*.cpp)
           add_library(${PROJECT_NAME} SHARED ${SOURCES})
@@ -55,45 +65,115 @@ jobs:
 
           using namespace geode::prelude;
 
-          class $modify(TabletMenuLayer, MenuLayer) {
+          class $modify(MoveUIMenuLayer, MenuLayer) {
               struct Fields {
-                  bool m_editMode = false;
                   CCNode* m_draggedNode = nullptr;
                   CCPoint m_touchOffset = {0, 0};
                   CCLabelBMFont* m_statusLabel = nullptr;
+                  CCDrawNode* m_highlightDraw = nullptr;
               };
 
               bool init() {
                   if (!MenuLayer::init()) return false;
                   this->loadUIPositions();
 
+                  auto winSize = CCDirector::sharedDirector()->getWinSize();
+
+                  // Sag taraftaki News dugmesinin ustune hizalanmis ayar/toggle butonu
                   auto editSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn02_001.png");
                   editSpr->setScale(0.75f);
                   auto editBtn = CCMenuItemSpriteExtra::create(
-                      editSpr, this, menu_selector(TabletMenuLayer::onToggleEditMode)
+                      editSpr, this, menu_selector(MoveUIMenuLayer::onToggleEditMode)
                   );
 
                   auto editMenu = CCMenu::create();
-                  editMenu->setPosition({35.f, CCDirector::sharedDirector()->getWinSize().height - 35.f});
-                  editMenu->addChild(editBtn);
-                  editMenu->setID("tablet-fix-menu"_spr);
-                  this->addChild(editMenu, 100);
+                  float btnX = winSize.width - 28.f;
+                  float btnY = winSize.height - 85.f;
 
-                  m_fields->m_statusLabel = CCLabelBMFont::create("UI Duzenleme Modu: Ogeleri Surukle", "goldFont.fnt");
-                  m_fields->m_statusLabel->setScale(0.6f);
-                  m_fields->m_statusLabel->setPosition({
-                      CCDirector::sharedDirector()->getWinSize().width / 2.f,
-                      CCDirector::sharedDirector()->getWinSize().height - 25.f
-                  });
-                  m_fields->m_statusLabel->setVisible(false);
-                  this->addChild(m_fields->m_statusLabel, 100);
+                  // Eger sag menu (right-side-menu) varsa tam onun en ustundeki News butonunun ustune yerlestir
+                  if (auto rightMenu = this->getChildByID("right-side-menu")) {
+                      btnX = rightMenu->getPositionX();
+                      btnY = rightMenu->getPositionY() + (rightMenu->getScaledContentSize().height / 2.f) + 28.f;
+                      if (btnY > winSize.height - 25.f) btnY = winSize.height - 28.f;
+                  }
+
+                  editMenu->setPosition({btnX, btnY});
+                  editMenu->addChild(editBtn);
+                  editMenu->setID("move-ui-menu"_spr);
+                  this->addChild(editMenu, 200);
+
+                  m_fields->m_statusLabel = CCLabelBMFont::create("Move UI Acik: Yesil Kutulari Surukle", "goldFont.fnt");
+                  m_fields->m_statusLabel->setScale(0.55f);
+                  m_fields->m_statusLabel->setPosition({winSize.width / 2.f, winSize.height - 20.f});
+                  this->addChild(m_fields->m_statusLabel, 200);
+
+                  m_fields->m_highlightDraw = CCDrawNode::create();
+                  this->addChild(m_fields->m_highlightDraw, 150);
 
                   this->setTouchEnabled(true);
+                  this->setTouchMode(kCCTouchesOneByOne);
+                  this->setTouchPriority(-500);
+
+                  // Toggle ayarinin mevcut durumunu uygula
+                  this->applyEditState(Mod::get()->getSettingValue<bool>("edit-mode"), false);
+
                   return true;
               }
 
               std::vector<std::string> getEditableIDs() {
                   return {"main-menu", "bottom-menu", "right-side-menu", "social-media-menu", "profile-menu", "player-username", "main-title"};
+              }
+
+              CCRect getRealBounds(CCNode* node) {
+                  auto children = node->getChildren();
+                  if (!children || children->count() == 0) {
+                      CCPoint worldPos = node->getParent()->convertToWorldSpace(node->getPosition());
+                      CCSize size = node->getScaledContentSize();
+                      if (size.width < 40.f) size.width = 80.f;
+                      if (size.height < 40.f) size.height = 50.f;
+                      return CCRectMake(worldPos.x - size.width / 2.f, worldPos.y - size.height / 2.f, size.width, size.height);
+                  }
+
+                  float minX = 99999.f, minY = 99999.f, maxX = -99999.f, maxY = -99999.f;
+                  for (unsigned int i = 0; i < children->count(); i++) {
+                      auto child = static_cast<CCNode*>(children->objectAtIndex(i));
+                      if (!child->isVisible()) continue;
+                      CCPoint wPos = node->convertToWorldSpace(child->getPosition());
+                      CCSize cSize = child->getScaledContentSize();
+                      float w = std::max(cSize.width, 35.f);
+                      float h = std::max(cSize.height, 35.f);
+                      minX = std::min(minX, wPos.x - w / 2.f);
+                      minY = std::min(minY, wPos.y - h / 2.f);
+                      maxX = std::max(maxX, wPos.x + w / 2.f);
+                      maxY = std::max(maxY, wPos.y + h / 2.f);
+                  }
+                  return CCRectMake(minX - 10.f, minY - 10.f, (maxX - minX) + 20.f, (maxY - minY) + 20.f);
+              }
+
+              void updateHighlights() {
+                  m_fields->m_highlightDraw->clear();
+                  if (!Mod::get()->getSettingValue<bool>("edit-mode")) return;
+
+                  for (const auto& id : this->getEditableIDs()) {
+                      if (auto node = this->getChildByID(id)) {
+                          CCRect r = this->getRealBounds(node);
+                          CCPoint verts[4] = {
+                              {r.getMinX(), r.getMinY()},
+                              {r.getMinX(), r.getMaxY()},
+                              {r.getMaxX(), r.getMaxY()},
+                              {r.getMaxX(), r.getMinY()}
+                          };
+                          m_fields->m_highlightDraw->drawPolygon(verts, 4, ccc4f(0.f, 1.f, 0.f, 0.15f), 1.5f, ccc4f(0.f, 1.f, 0.f, 0.8f));
+                      }
+                  }
+              }
+
+              void setMenusEnabled(bool enabled) {
+                  for (const auto& id : this->getEditableIDs()) {
+                      if (auto menu = typeinfo_cast<CCMenu*>(this->getChildByID(id))) {
+                          menu->setEnabled(enabled);
+                      }
+                  }
               }
 
               void loadUIPositions() {
@@ -117,56 +197,33 @@ jobs:
                   }
               }
 
-              void onToggleEditMode(CCObject*) {
-                  m_fields->m_editMode = !m_fields->m_editMode;
-                  m_fields->m_statusLabel->setVisible(m_fields->m_editMode);
-                  if (!m_fields->m_editMode) {
-                      this->saveUIPositions();
-                      Notification::create("UI Konumlari Kaydedildi!", NotificationIcon::Success)->show();
-                  } else {
-                      Notification::create("UI Duzenleme Acik", NotificationIcon::Info)->show();
+              void applyEditState(bool isEditing, bool showNotif) {
+                  m_fields->m_statusLabel->setVisible(isEditing);
+                  this->setMenusEnabled(!isEditing);
+                  this->updateHighlights();
+
+                  if (showNotif) {
+                      if (!isEditing) {
+                          this->saveUIPositions();
+                          Notification::create("Move UI: Konumlar Kaydedildi!", NotificationIcon::Success)->show();
+                      } else {
+                          Notification::create("Move UI: Yesil Kutulari Surukle!", NotificationIcon::Info)->show();
+                      }
                   }
+              }
+
+              void onToggleEditMode(CCObject*) {
+                  bool current = Mod::get()->getSettingValue<bool>("edit-mode");
+                  bool next = !current;
+                  Mod::get()->setSettingValue<bool>("edit-mode", next);
+                  this->applyEditState(next, true);
               }
 
               bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-                  if (!m_fields->m_editMode) return MenuLayer::ccTouchBegan(touch, event);
+                  if (!Mod::get()->getSettingValue<bool>("edit-mode")) return MenuLayer::ccTouchBegan(touch, event);
                   CCPoint touchPos = touch->getLocation();
                   for (const auto& id : this->getEditableIDs()) {
                       if (auto node = this->getChildByID(id)) {
-                          CCRect box = node->boundingBox();
-                          box.origin.x -= 25.f; box.origin.y -= 25.f;
-                          box.size.width += 50.f; box.size.height += 50.f;
-                          if (box.containsPoint(touchPos)) {
+                          if (this->getRealBounds(node).containsPoint(touchPos)) {
                               m_fields->m_draggedNode = node;
-                              m_fields->m_touchOffset = ccpSub(node->getPosition(), touchPos);
-                              return true;
-                          }
-                      }
-                  }
-                  return true;
-              }
-
-              void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
-                  if (m_fields->m_editMode && m_fields->m_draggedNode) {
-                      m_fields->m_draggedNode->setPosition(ccpAdd(touch->getLocation(), m_fields->m_touchOffset));
-                      return;
-                  }
-                  MenuLayer::ccTouchMoved(touch, event);
-              }
-
-              void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-                  if (m_fields->m_editMode) { m_fields->m_draggedNode = nullptr; return; }
-                  MenuLayer::ccTouchEnded(touch, event);
-              }
-          };
-          EOF
-
-      - uses: geode-sdk/build-geode-mod@main
-        id: build
-        with:
-          target: Android64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-tablet-fix
-          path: ${{ steps.build.outputs.build-output }}
-          
+                              
