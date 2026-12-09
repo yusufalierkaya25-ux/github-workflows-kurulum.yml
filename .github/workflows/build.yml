@@ -45,21 +45,13 @@ jobs:
           cmake_minimum_required(VERSION 3.21)
           set(CMAKE_CXX_STANDARD 20)
           set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
           project(MoveUI VERSION 1.0.0)
-
           file(GLOB_RECURSE SOURCES src/*.cpp)
           add_library(${PROJECT_NAME} SHARED ${SOURCES})
-
-          if (NOT DEFINED ENV{GEODE_SDK})
-              message(FATAL_ERROR "Unable to find Geode SDK!")
-          endif()
-
           add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
           setup_geode_mod(${PROJECT_NAME})
           EOF
-
-          cat << 'EOF' > src/main.cpp
+                    cat << 'EOF' > src/main.cpp
           #include <Geode/Geode.hpp>
           #include <Geode/modify/MenuLayer.hpp>
 
@@ -76,27 +68,20 @@ jobs:
               bool init() {
                   if (!MenuLayer::init()) return false;
                   this->loadUIPositions();
-
                   auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-                  // Sag taraftaki News dugmesinin ustune hizalanmis ayar/toggle butonu
                   auto editSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn02_001.png");
                   editSpr->setScale(0.75f);
-                  auto editBtn = CCMenuItemSpriteExtra::create(
-                      editSpr, this, menu_selector(MoveUIMenuLayer::onToggleEditMode)
-                  );
+                  auto editBtn = CCMenuItemSpriteExtra::create(editSpr, this, menu_selector(MoveUIMenuLayer::onToggleEditMode));
 
                   auto editMenu = CCMenu::create();
                   float btnX = winSize.width - 28.f;
                   float btnY = winSize.height - 85.f;
-
-                  // Eger sag menu (right-side-menu) varsa tam onun en ustundeki News butonunun ustune yerlestir
                   if (auto rightMenu = this->getChildByID("right-side-menu")) {
                       btnX = rightMenu->getPositionX();
                       btnY = rightMenu->getPositionY() + (rightMenu->getScaledContentSize().height / 2.f) + 28.f;
                       if (btnY > winSize.height - 25.f) btnY = winSize.height - 28.f;
                   }
-
                   editMenu->setPosition({btnX, btnY});
                   editMenu->addChild(editBtn);
                   editMenu->setID("move-ui-menu"_spr);
@@ -113,10 +98,7 @@ jobs:
                   this->setTouchEnabled(true);
                   this->setTouchMode(kCCTouchesOneByOne);
                   this->setTouchPriority(-500);
-
-                  // Toggle ayarinin mevcut durumunu uygula
                   this->applyEditState(Mod::get()->getSettingValue<bool>("edit-mode"), false);
-
                   return true;
               }
 
@@ -129,23 +111,18 @@ jobs:
                   if (!children || children->count() == 0) {
                       CCPoint worldPos = node->getParent()->convertToWorldSpace(node->getPosition());
                       CCSize size = node->getScaledContentSize();
-                      if (size.width < 40.f) size.width = 80.f;
-                      if (size.height < 40.f) size.height = 50.f;
-                      return CCRectMake(worldPos.x - size.width / 2.f, worldPos.y - size.height / 2.f, size.width, size.height);
+                      return CCRectMake(worldPos.x - std::max(size.width, 80.f) / 2.f, worldPos.y - std::max(size.height, 50.f) / 2.f, std::max(size.width, 80.f), std::max(size.height, 50.f));
                   }
-
                   float minX = 99999.f, minY = 99999.f, maxX = -99999.f, maxY = -99999.f;
                   for (unsigned int i = 0; i < children->count(); i++) {
                       auto child = static_cast<CCNode*>(children->objectAtIndex(i));
                       if (!child->isVisible()) continue;
                       CCPoint wPos = node->convertToWorldSpace(child->getPosition());
                       CCSize cSize = child->getScaledContentSize();
-                      float w = std::max(cSize.width, 35.f);
-                      float h = std::max(cSize.height, 35.f);
-                      minX = std::min(minX, wPos.x - w / 2.f);
-                      minY = std::min(minY, wPos.y - h / 2.f);
-                      maxX = std::max(maxX, wPos.x + w / 2.f);
-                      maxY = std::max(maxY, wPos.y + h / 2.f);
+                      minX = std::min(minX, wPos.x - std::max(cSize.width, 35.f) / 2.f);
+                      minY = std::min(minY, wPos.y - std::max(cSize.height, 35.f) / 2.f);
+                      maxX = std::max(maxX, wPos.x + std::max(cSize.width, 35.f) / 2.f);
+                      maxY = std::max(maxY, wPos.y + std::max(cSize.height, 35.f) / 2.f);
                   }
                   return CCRectMake(minX - 10.f, minY - 10.f, (maxX - minX) + 20.f, (maxY - minY) + 20.f);
               }
@@ -153,25 +130,11 @@ jobs:
               void updateHighlights() {
                   m_fields->m_highlightDraw->clear();
                   if (!Mod::get()->getSettingValue<bool>("edit-mode")) return;
-
                   for (const auto& id : this->getEditableIDs()) {
                       if (auto node = this->getChildByID(id)) {
                           CCRect r = this->getRealBounds(node);
-                          CCPoint verts[4] = {
-                              {r.getMinX(), r.getMinY()},
-                              {r.getMinX(), r.getMaxY()},
-                              {r.getMaxX(), r.getMaxY()},
-                              {r.getMaxX(), r.getMinY()}
-                          };
+                          CCPoint verts[4] = {{r.getMinX(), r.getMinY()}, {r.getMinX(), r.getMaxY()}, {r.getMaxX(), r.getMaxY()}, {r.getMaxX(), r.getMinY()}};
                           m_fields->m_highlightDraw->drawPolygon(verts, 4, ccc4f(0.f, 1.f, 0.f, 0.15f), 1.5f, ccc4f(0.f, 1.f, 0.f, 0.8f));
-                      }
-                  }
-              }
-
-              void setMenusEnabled(bool enabled) {
-                  for (const auto& id : this->getEditableIDs()) {
-                      if (auto menu = typeinfo_cast<CCMenu*>(this->getChildByID(id))) {
-                          menu->setEnabled(enabled);
                       }
                   }
               }
@@ -180,9 +143,8 @@ jobs:
                   auto mod = Mod::get();
                   for (const auto& id : this->getEditableIDs()) {
                       if (auto node = this->getChildByID(id)) {
-                          if (mod->hasSavedValue(id + "-x") && mod->hasSavedValue(id + "-y")) {
+                          if (mod->hasSavedValue(id + "-x") && mod->hasSavedValue(id + "-y"))
                               node->setPosition({mod->getSavedValue<float>(id + "-x"), mod->getSavedValue<float>(id + "-y")});
-                          }
                       }
                   }
               }
@@ -199,22 +161,17 @@ jobs:
 
               void applyEditState(bool isEditing, bool showNotif) {
                   m_fields->m_statusLabel->setVisible(isEditing);
-                  this->setMenusEnabled(!isEditing);
+                  for (const auto& id : this->getEditableIDs())
+                      if (auto menu = typeinfo_cast<CCMenu*>(this->getChildByID(id))) menu->setEnabled(!isEditing);
                   this->updateHighlights();
-
                   if (showNotif) {
-                      if (!isEditing) {
-                          this->saveUIPositions();
-                          Notification::create("Move UI: Konumlar Kaydedildi!", NotificationIcon::Success)->show();
-                      } else {
-                          Notification::create("Move UI: Yesil Kutulari Surukle!", NotificationIcon::Info)->show();
-                      }
+                      if (!isEditing) { this->saveUIPositions(); Notification::create("Move UI: Konumlar Kaydedildi!", NotificationIcon::Success)->show(); }
+                      else { Notification::create("Move UI: Yesil Kutulari Surukle!", NotificationIcon::Info)->show(); }
                   }
               }
 
               void onToggleEditMode(CCObject*) {
-                  bool current = Mod::get()->getSettingValue<bool>("edit-mode");
-                  bool next = !current;
+                  bool next = !Mod::get()->getSettingValue<bool>("edit-mode");
                   Mod::get()->setSettingValue<bool>("edit-mode", next);
                   this->applyEditState(next, true);
               }
@@ -226,4 +183,36 @@ jobs:
                       if (auto node = this->getChildByID(id)) {
                           if (this->getRealBounds(node).containsPoint(touchPos)) {
                               m_fields->m_draggedNode = node;
-                              
+                              m_fields->m_touchOffset = ccpSub(node->getPosition(), touchPos);
+                              return true;
+                          }
+                      }
+                  }
+                  return true;
+              }
+
+              void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+                  if (Mod::get()->getSettingValue<bool>("edit-mode") && m_fields->m_draggedNode) {
+                      m_fields->m_draggedNode->setPosition(ccpAdd(touch->getLocation(), m_fields->m_touchOffset));
+                      this->updateHighlights();
+                      return;
+                  }
+                  MenuLayer::ccTouchMoved(touch, event);
+              }
+
+              void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+                  if (Mod::get()->getSettingValue<bool>("edit-mode")) { m_fields->m_draggedNode = nullptr; return; }
+                  MenuLayer::ccTouchEnded(touch, event);
+              }
+          };
+          EOF
+
+      - uses: geode-sdk/build-geode-mod@main
+        id: build
+        with:
+          target: Android64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: move-ui
+          path: ${{ steps.build.outputs.build-output }}
+          
