@@ -1,15 +1,14 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
-#include <Geode/modify/EditorUI.hpp>
 
 using namespace geode::prelude;
 
-struct DraggableItem { std::string key; CCNode* node; };
+struct MenuDragItem { std::string key; CCNode* node; };
 
 class $modify(MoveUIMenuLayer, MenuLayer) {
     struct Fields {
         bool m_editMode = false;
-        std::vector<DraggableItem> m_items;
+        std::vector<MenuDragItem> m_items;
         CCNode* m_draggedNode = nullptr;
         CCPoint m_touchOffset = {0, 0};
         CCLabelBMFont* m_statusLabel = nullptr;
@@ -74,8 +73,9 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
                 }
             }
         }
-        for (const auto& extraId : {"player-username", "main-title"})
+        for (const auto& extraId : {"player-username", "main-title"}) {
             if (auto node = this->getChildByID(extraId)) m_fields->m_items.push_back({"menu/" + std::string(extraId), node});
+        }
     }
 
     CCRect getNodeWorldBounds(CCNode* node) {
@@ -141,11 +141,17 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
 
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override { m_fields->m_draggedNode = nullptr; }
 };
+#include <Geode/Geode.hpp>
+#include <Geode/modify/EditorUI.hpp>
+
+using namespace geode::prelude;
+
+struct EditorDragItem { std::string key; CCNode* node; };
 
 class $modify(MoveUIEditorUI, EditorUI) {
     struct Fields {
         bool m_editMode = false;
-        std::vector<DraggableItem> m_items;
+        std::vector<EditorDragItem> m_items;
         CCNode* m_draggedNode = nullptr;
         CCPoint m_touchOffset = {0, 0};
         CCDrawNode* m_highlightDraw = nullptr;
@@ -212,3 +218,49 @@ class $modify(MoveUIEditorUI, EditorUI) {
     void loadEditorPositions() {
         auto mod = Mod::get();
         for (const auto& item : m_fields->m_items)
+            if (item.node && mod->hasSavedValue(item.key + "-x") && mod->hasSavedValue(item.key + "-y"))
+                item.node->setPosition({mod->getSavedValue<float>(item.key + "-x"), mod->getSavedValue<float>(item.key + "-y")});
+    }
+
+    void saveEditorPositions() {
+        auto mod = Mod::get();
+        for (const auto& item : m_fields->m_items)
+            if (item.node) { mod->setSavedValue(item.key + "-x", item.node->getPositionX()); mod->setSavedValue(item.key + "-y", item.node->getPositionY()); }
+    }
+
+    void onToggleEditorEdit(CCObject*) {
+        m_fields->m_editMode = !m_fields->m_editMode;
+        for (const auto& item : m_fields->m_items)
+            if (auto menu = typeinfo_cast<CCMenu*>(item.node)) menu->setEnabled(!m_fields->m_editMode);
+        this->updateHighlights();
+        if (!m_fields->m_editMode) { this->saveEditorPositions(); Notification::create("Move UI: Editor Kaydedildi!", NotificationIcon::Success)->show(); }
+        else { Notification::create("Move UI: Editor Panellerini Surukle!", NotificationIcon::Info)->show(); }
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        if (!m_fields->m_editMode) return EditorUI::ccTouchBegan(touch, event);
+        CCPoint tp = touch->getLocation();
+        for (const auto& item : m_fields->m_items) {
+            if (item.node && item.node->isVisible() && this->getEditorBounds(item.node).containsPoint(tp)) {
+                m_fields->m_draggedNode = item.node;
+                m_fields->m_touchOffset = ccpSub(item.node->getPosition(), item.node->getParent()->convertToNodeSpace(tp));
+                return true;
+            }
+        }
+        return true;
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        if (m_fields->m_editMode && m_fields->m_draggedNode) {
+            m_fields->m_draggedNode->setPosition(ccpAdd(m_fields->m_draggedNode->getParent()->convertToNodeSpace(touch->getLocation()), m_fields->m_touchOffset));
+            this->updateHighlights();
+            return;
+        }
+        EditorUI::ccTouchMoved(touch, event);
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (m_fields->m_editMode) { m_fields->m_draggedNode = nullptr; return; }
+        EditorUI::ccTouchEnded(touch, event);
+    }
+};
