@@ -15,8 +15,32 @@ jobs:
           if [ -n "$IMG" ]; then
             python3 -c "from PIL import Image; Image.open('$IMG').convert('RGBA').resize((256, 256)).save('logo.png')" 2>/dev/null || cp "$IMG" logo.png
           fi
-          printf '{"geode":"6.1.0","gd":{"win":"2.2091","android":"2.2091","mac":"2.2091","ios":"2.2091"},"id":"zapzapdelican.move-ui","name":"Move UI","version":"v1.2.0","developer":"ZapzapDelican","description":"Ana menu ve editorde UI ogelerini surukleyin."}\n' > mod.json
-          printf 'cmake_minimum_required(VERSION 3.21)\nset(CMAKE_CXX_STANDARD 20)\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\nproject(MoveUI VERSION 1.2.0)\nfile(GLOB_RECURSE SOURCES src/*.cpp)\nadd_library(${PROJECT_NAME} SHARED ${SOURCES})\nadd_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)\nsetup_geode_mod(${PROJECT_NAME})\n' > CMakeLists.txt
+          cat << 'EOF' > mod.json
+          {
+            "geode": "6.1.0",
+            "gd": {
+              "win": "2.2091",
+              "android": "2.2091",
+              "mac": "2.2091",
+              "ios": "2.2091"
+            },
+            "id": "zapzapdelican.move-ui",
+            "name": "Move UI",
+            "version": "v1.2.0",
+            "developer": "ZapzapDelican",
+            "description": "Ana menu ve editorde UI ogelerini surukleyin."
+          }
+          EOF
+          cat << 'EOF' > CMakeLists.txt
+          cmake_minimum_required(VERSION 3.21)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          project(MoveUI VERSION 1.2.0)
+          file(GLOB_RECURSE SOURCES src/*.cpp)
+          add_library(${PROJECT_NAME} SHARED ${SOURCES})
+          add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
+          setup_geode_mod(${PROJECT_NAME})
+          EOF
       - uses: geode-sdk/build-geode-mod@main
         id: build
         with:
