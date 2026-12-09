@@ -11,10 +11,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Dosyalari Hazirla
         run: |
-          IMG=$(ls *.png *.jpg *.jpeg *.webp 2>/dev/null | head -n 1)
-          if [ -n "$IMG" ]; then
-            python3 -c "from PIL import Image; Image.open('$IMG').convert('RGBA').resize((256, 256)).save('logo.png')" 2>/dev/null || cp "$IMG" logo.png
-          fi
           cat << 'EOF' > mod.json
           {
             "geode": "6.1.0",
