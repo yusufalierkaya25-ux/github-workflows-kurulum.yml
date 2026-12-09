@@ -14,7 +14,10 @@ jobs:
       - name: Dosyalari Hazirla
         run: |
           mkdir -p src
-          cp *.png logo.png 2>/dev/null || true
+          IMG=$(ls *.png *.jpg *.jpeg *.webp 2>/dev/null | head -n 1)
+          if [ -n "$IMG" ]; then
+            python3 -c "from PIL import Image; Image.open('$IMG').convert('RGBA').resize((256, 256)).save('logo.png')" 2>/dev/null || cp "$IMG" logo.png
+          fi
 
           cat << 'EOF' > mod.json
           {
@@ -27,7 +30,7 @@ jobs:
           	},
           	"id": "zapzapdelican.move-ui",
           	"name": "Move UI",
-          	"version": "v1.0.0",
+          	"version": "v1.0.1",
           	"developer": "ZapzapDelican",
           	"description": "Tablet ve telefonlarda UI elemanlarini surukleyip istedigin gibi duzenlemenizi saglar.",
           	"settings": {
@@ -45,7 +48,7 @@ jobs:
           cmake_minimum_required(VERSION 3.21)
           set(CMAKE_CXX_STANDARD 20)
           set(CMAKE_CXX_STANDARD_REQUIRED ON)
-          project(MoveUI VERSION 1.0.0)
+          project(MoveUI VERSION 1.0.1)
           file(GLOB_RECURSE SOURCES src/*.cpp)
           add_library(${PROJECT_NAME} SHARED ${SOURCES})
           add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
@@ -96,10 +99,12 @@ jobs:
                   this->addChild(m_fields->m_highlightDraw, 150);
 
                   this->setTouchEnabled(true);
-                  this->setTouchMode(kCCTouchesOneByOne);
-                  this->setTouchPriority(-500);
                   this->applyEditState(Mod::get()->getSettingValue<bool>("edit-mode"), false);
                   return true;
+              }
+
+              void registerWithTouchDispatcher() override {
+                  CCDirector::sharedDirector()->getTouchDispatcher()->addTargetedDelegate(this, -120, true);
               }
 
               std::vector<std::string> getEditableIDs() {
@@ -177,7 +182,7 @@ jobs:
               }
 
               bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-                  if (!Mod::get()->getSettingValue<bool>("edit-mode")) return MenuLayer::ccTouchBegan(touch, event);
+                  if (!Mod::get()->getSettingValue<bool>("edit-mode")) return false;
                   CCPoint touchPos = touch->getLocation();
                   for (const auto& id : this->getEditableIDs()) {
                       if (auto node = this->getChildByID(id)) {
@@ -188,21 +193,18 @@ jobs:
                           }
                       }
                   }
-                  return true;
+                  return false;
               }
 
               void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
                   if (Mod::get()->getSettingValue<bool>("edit-mode") && m_fields->m_draggedNode) {
                       m_fields->m_draggedNode->setPosition(ccpAdd(touch->getLocation(), m_fields->m_touchOffset));
                       this->updateHighlights();
-                      return;
                   }
-                  MenuLayer::ccTouchMoved(touch, event);
               }
 
               void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-                  if (Mod::get()->getSettingValue<bool>("edit-mode")) { m_fields->m_draggedNode = nullptr; return; }
-                  MenuLayer::ccTouchEnded(touch, event);
+                  m_fields->m_draggedNode = nullptr;
               }
           };
           EOF
