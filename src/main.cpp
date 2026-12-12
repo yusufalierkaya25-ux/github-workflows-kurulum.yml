@@ -71,8 +71,6 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
 
     bool init() {
         if (!MenuLayer::init()) return false;
-        this->collectEditableItems();
-        this->loadUIPositions();
         auto winSize = CCDirector::sharedDirector()->getWinSize();
 
         m_fields->m_highlightDraw = CCDrawNode::create();
@@ -110,32 +108,68 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         m_fields->m_statusLabel->setPosition({winSize.width / 2.f, winSize.height - 20.f});
         m_fields->m_statusLabel->setVisible(false);
         this->addChild(m_fields->m_statusLabel, 250);
+
+        this->collectEditableItems();
+        this->loadUIPositions();
+        this->scheduleOnce(schedule_selector(MoveUIMenuLayer::onDelayedCollect), 0.05f);
         return true;
     }
 
-    std::vector<std::string> getMenuIDs() {
-        return {"main-menu", "bottom-menu", "right-side-menu", "social-media-menu", "profile-menu"};
+    void onDelayedCollect(float) {
+        this->collectEditableItems();
+        this->loadUIPositions();
     }
 
     void collectEditableItems() {
+        std::unordered_map<std::string, CCPoint> oldOrig;
+        for (const auto& it : m_fields->m_items) oldOrig[it.key] = it.origPos;
         m_fields->m_items.clear();
-        for (const auto& menuId : this->getMenuIDs()) {
-            if (auto menu = typeinfo_cast<CCMenu*>(this->getChildByID(menuId))) {
-                menu->setLayout(nullptr);
+
+        if (auto layerChildren = this->getChildren()) {
+            for (unsigned int m = 0; m < layerChildren->count(); m++) {
+                auto menu = typeinfo_cast<CCMenu*>(layerChildren->objectAtIndex(m));
+                if (!menu || std::string(menu->getID()) == "move-ui-menu"_spr) continue;
+
+                std::string menuId = std::string(menu->getID());
+                if (menuId.empty()) menuId = "custom-menu-" + std::to_string(m);
+
+                if (menu->getLayout()) {
+                    menu->updateLayout();
+                    std::vector<std::pair<CCNode*, CCPoint>> cached;
+                    if (auto children = menu->getChildren()) {
+                        for (unsigned int i = 0; i < children->count(); i++) {
+                            if (auto btn = typeinfo_cast<CCNode*>(children->objectAtIndex(i))) {
+                                if (!btn->isVisible()) continue;
+                                cached.push_back({btn, btn->getPosition()});
+                            }
+                        }
+                    }
+                    menu->setLayout(nullptr);
+                    for (auto& p : cached) p.first->setPosition(p.second);
+                }
+
                 if (auto children = menu->getChildren()) {
                     for (unsigned int i = 0; i < children->count(); i++) {
                         if (auto btn = typeinfo_cast<CCNode*>(children->objectAtIndex(i))) {
                             if (!btn->isVisible()) continue;
                             std::string id = std::string(btn->getID());
                             if (id.empty()) id = "item-" + std::to_string(i);
-                            m_fields->m_items.push_back({"menu/" + menuId + "/" + id, btn, btn->getPosition()});
+                            std::string key = "menu/" + menuId + "/" + id;
+                            CCPoint orig = oldOrig.count(key) ? oldOrig[key] : btn->getPosition();
+                            m_fields->m_items.push_back({key, btn, orig});
                         }
                     }
                 }
             }
         }
-        for (const auto& extraId : {"player-username", "main-title"})
-            if (auto node = this->getChildByID(extraId)) m_fields->m_items.push_back({"menu/" + std::string(extraId), node, node->getPosition()});
+
+        for (const auto& extraId : {"player-username", "main-title"}) {
+            if (auto node = this->getChildByID(extraId)) {
+                std::string key = "menu/" + std::string(extraId);
+                CCPoint orig = oldOrig.count(key) ? oldOrig[key] : node->getPosition();
+                m_fields->m_items.push_back({key, node, orig});
+            }
+        }
     }
 
     void updateHighlights() {
@@ -177,6 +211,7 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
 
     void onToggleEditMode(CCObject*) {
         m_fields->m_editMode = !m_fields->m_editMode;
+        if (m_fields->m_editMode) this->collectEditableItems();
         m_fields->m_overlay->m_active = m_fields->m_editMode;
         m_fields->m_statusLabel->setVisible(m_fields->m_editMode);
         m_fields->m_resetBtn->setVisible(m_fields->m_editMode);
