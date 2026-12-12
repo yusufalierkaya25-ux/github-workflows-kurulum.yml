@@ -1,72 +1,16 @@
-#include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
-
-using namespace geode::prelude;
-
-struct MenuDragItem { std::string key; CCNode* node; CCPoint origPos; };
-
-class MenuTouchOverlay : public CCLayer {
-public:
-    bool m_active = false;
-    std::vector<MenuDragItem>* m_items = nullptr;
-    CCNode* m_draggedNode = nullptr;
-    CCPoint m_touchOffset = {0, 0};
-    std::function<void()> m_onUpdate;
-
-    static MenuTouchOverlay* create(std::vector<MenuDragItem>* items, std::function<void()> onUpdate) {
-        auto ret = new MenuTouchOverlay();
-        if (ret && ret->init()) {
-            ret->m_items = items;
-            ret->m_onUpdate = onUpdate;
-            ret->setTouchMode(kCCTouchesOneByOne);
-            ret->setTouchPriority(-500);
-            ret->setTouchEnabled(true);
-            ret->autorelease();
-            return ret;
-        }
-        CC_SAFE_DELETE(ret);
-        return nullptr;
-    }
-
-    CCRect getBounds(CCNode* node) {
-        CCPoint wp = node->getParent()->convertToWorldSpace(node->getPosition());
-        CCSize s = node->getScaledContentSize();
-        float w = std::max(s.width, 36.f), h = std::max(s.height, 36.f);
-        return CCRectMake(wp.x - w / 2.f - 6.f, wp.y - h / 2.f - 6.f, w + 12.f, h + 12.f);
-    }
-
-    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
-        if (!m_active || !m_items) return false;
-        CCPoint tp = touch->getLocation();
-        for (auto& item : *m_items) {
-            if (item.node && item.node->isVisible() && this->getBounds(item.node).containsPoint(tp)) {
-                m_draggedNode = item.node;
-                m_touchOffset = ccpSub(item.node->getPosition(), item.node->getParent()->convertToNodeSpace(tp));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    void ccTouchMoved(CCTouch* touch, CCEvent*) override {
-        if (m_active && m_draggedNode) {
-            m_draggedNode->setPosition(ccpAdd(m_draggedNode->getParent()->convertToNodeSpace(touch->getLocation()), m_touchOffset));
-            if (m_onUpdate) m_onUpdate();
-        }
-    }
-
-    void ccTouchEnded(CCTouch*, CCEvent*) override { m_draggedNode = nullptr; }
-    void ccTouchCancelled(CCTouch*, CCEvent*) override { m_draggedNode = nullptr; }
-};
+#include "overlay.hpp"
 
 class $modify(MoveUIMenuLayer, MenuLayer) {
     struct Fields {
         bool m_editMode = false;
-        std::vector<MenuDragItem> m_items;
+        std::vector<DragItem> m_items;
         CCLabelBMFont* m_statusLabel = nullptr;
         CCDrawNode* m_highlightDraw = nullptr;
-        MenuTouchOverlay* m_overlay = nullptr;
+        UITouchOverlay* m_overlay = nullptr;
         CCMenuItemSpriteExtra* m_resetBtn = nullptr;
+        CCMenuItemSpriteExtra* m_creatorBtn = nullptr;
+        CCMenuItemSpriteExtra* m_homeBtn = nullptr;
     };
 
     bool init() {
@@ -76,7 +20,7 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         m_fields->m_highlightDraw = CCDrawNode::create();
         this->addChild(m_fields->m_highlightDraw, 150);
 
-        m_fields->m_overlay = MenuTouchOverlay::create(&m_fields->m_items, [this]() { this->updateHighlights(); });
+        m_fields->m_overlay = UITouchOverlay::create(&m_fields->m_items, false, [this]() { this->updateHighlights(); });
         this->addChild(m_fields->m_overlay, 180);
 
         auto editSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn02_001.png");
@@ -86,8 +30,20 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         auto resetSpr = CCSprite::createWithSpriteFrameName("GJ_replayBtn_001.png");
         resetSpr->setScale(0.55f);
         m_fields->m_resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(MoveUIMenuLayer::onResetUI));
-        m_fields->m_resetBtn->setPosition({-36.f, 0.f});
+        m_fields->m_resetBtn->setPosition({-38.f, 0.f});
         m_fields->m_resetBtn->setVisible(false);
+
+        auto creatorSpr = CCSprite::createWithSpriteFrameName("GJ_creatorBtn_001.png");
+        creatorSpr->setScale(0.45f);
+        m_fields->m_creatorBtn = CCMenuItemSpriteExtra::create(creatorSpr, this, menu_selector(MoveUIMenuLayer::onGoCreatorLayer));
+        m_fields->m_creatorBtn->setPosition({-76.f, 0.f});
+        m_fields->m_creatorBtn->setVisible(false);
+
+        auto homeSpr = CCSprite::createWithSpriteFrameName("GJ_homeBtn_001.png");
+        homeSpr->setScale(0.65f);
+        m_fields->m_homeBtn = CCMenuItemSpriteExtra::create(homeSpr, this, menu_selector(MoveUIMenuLayer::onGoMainLayer));
+        m_fields->m_homeBtn->setPosition({-114.f, 0.f});
+        m_fields->m_homeBtn->setVisible(false);
 
         auto editMenu = CCMenu::create();
         float btnX = winSize.width - 28.f, btnY = winSize.height - 85.f;
@@ -99,6 +55,8 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         editMenu->setPosition({btnX, btnY});
         editMenu->addChild(editBtn);
         editMenu->addChild(m_fields->m_resetBtn);
+        editMenu->addChild(m_fields->m_creatorBtn);
+        editMenu->addChild(m_fields->m_homeBtn);
         editMenu->setTouchPriority(-600);
         editMenu->setID("move-ui-menu"_spr);
         this->addChild(editMenu, 250);
@@ -115,10 +73,7 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         return true;
     }
 
-    void onDelayedCollect(float) {
-        this->collectEditableItems();
-        this->loadUIPositions();
-    }
+    void onDelayedCollect(float) { this->collectEditableItems(); this->loadUIPositions(); }
 
     void collectEditableItems() {
         std::unordered_map<std::string, CCPoint> oldOrig;
@@ -129,7 +84,6 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
             for (unsigned int m = 0; m < layerChildren->count(); m++) {
                 auto menu = typeinfo_cast<CCMenu*>(layerChildren->objectAtIndex(m));
                 if (!menu || std::string(menu->getID()) == "move-ui-menu"_spr) continue;
-
                 std::string menuId = std::string(menu->getID());
                 if (menuId.empty()) menuId = "custom-menu-" + std::to_string(m);
 
@@ -137,12 +91,9 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
                     menu->updateLayout();
                     std::vector<std::pair<CCNode*, CCPoint>> cached;
                     if (auto children = menu->getChildren()) {
-                        for (unsigned int i = 0; i < children->count(); i++) {
-                            if (auto btn = typeinfo_cast<CCNode*>(children->objectAtIndex(i))) {
-                                if (!btn->isVisible()) continue;
-                                cached.push_back({btn, btn->getPosition()});
-                            }
-                        }
+                        for (unsigned int i = 0; i < children->count(); i++)
+                            if (auto btn = typeinfo_cast<CCNode*>(children->objectAtIndex(i)))
+                                if (btn->isVisible()) cached.push_back({btn, btn->getPosition()});
                     }
                     menu->setLayout(nullptr);
                     for (auto& p : cached) p.first->setPosition(p.second);
@@ -155,19 +106,16 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
                             std::string id = std::string(btn->getID());
                             if (id.empty()) id = "item-" + std::to_string(i);
                             std::string key = "menu/" + menuId + "/" + id;
-                            CCPoint orig = oldOrig.count(key) ? oldOrig[key] : btn->getPosition();
-                            m_fields->m_items.push_back({key, btn, orig});
+                            m_fields->m_items.push_back({key, btn, oldOrig.count(key) ? oldOrig[key] : btn->getPosition()});
                         }
                     }
                 }
             }
         }
-
         for (const auto& extraId : {"player-username", "main-title"}) {
             if (auto node = this->getChildByID(extraId)) {
                 std::string key = "menu/" + std::string(extraId);
-                CCPoint orig = oldOrig.count(key) ? oldOrig[key] : node->getPosition();
-                m_fields->m_items.push_back({key, node, orig});
+                m_fields->m_items.push_back({key, node, oldOrig.count(key) ? oldOrig[key] : node->getPosition()});
             }
         }
     }
@@ -198,16 +146,14 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
 
     void onResetUI(CCObject*) {
         auto mod = Mod::get();
-        for (const auto& item : m_fields->m_items) {
-            if (item.node) {
-                item.node->setPosition(item.origPos);
-                mod->setSavedValue(item.key + "-x", item.origPos.x);
-                mod->setSavedValue(item.key + "-y", item.origPos.y);
-            }
-        }
+        for (const auto& item : m_fields->m_items)
+            if (item.node) { item.node->setPosition(item.origPos); mod->setSavedValue(item.key + "-x", item.origPos.x); mod->setSavedValue(item.key + "-y", item.origPos.y); }
         this->updateHighlights();
         Notification::create("Move UI: Ana Menu Sifirlandi!", NotificationIcon::Success)->show();
     }
+
+    void onGoCreatorLayer(CCObject*) { this->saveUIPositions(); CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, CreatorLayer::scene())); }
+    void onGoMainLayer(CCObject*) { this->saveUIPositions(); CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.5f, MenuLayer::scene(false))); }
 
     void onToggleEditMode(CCObject*) {
         m_fields->m_editMode = !m_fields->m_editMode;
@@ -215,6 +161,8 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
         m_fields->m_overlay->m_active = m_fields->m_editMode;
         m_fields->m_statusLabel->setVisible(m_fields->m_editMode);
         m_fields->m_resetBtn->setVisible(m_fields->m_editMode);
+        m_fields->m_creatorBtn->setVisible(m_fields->m_editMode);
+        m_fields->m_homeBtn->setVisible(m_fields->m_editMode);
         this->updateHighlights();
         if (!m_fields->m_editMode) { this->saveUIPositions(); Notification::create("Move UI: Menu Kaydedildi!", NotificationIcon::Success)->show(); }
         else { Notification::create("Move UI: Dugmeleri Surukle!", NotificationIcon::Info)->show(); }
