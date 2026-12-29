@@ -3,7 +3,11 @@
 
 using namespace geode::prelude;
 
-struct DragItem { std::string key; CCNode* node; CCPoint origPos; };
+struct DragItem {
+    std::string key;
+    CCNode* node;
+    CCPoint origPos;
+};
 
 class UITouchOverlay : public CCLayer {
 public:
@@ -11,15 +15,23 @@ public:
     bool m_groupMode = false;
     std::vector<DragItem>* m_items = nullptr;
     CCNode* m_draggedNode = nullptr;
+    DragItem* m_selectedItem = nullptr;
     CCPoint m_touchOffset = {0, 0};
     std::function<void()> m_onUpdate;
+    std::function<void(DragItem*)> m_onSelect;
 
-    static UITouchOverlay* create(std::vector<DragItem>* items, bool groupMode, std::function<void()> onUpdate) {
+    static UITouchOverlay* create(
+        std::vector<DragItem>* items,
+        bool groupMode,
+        std::function<void()> onUpdate,
+        std::function<void(DragItem*)> onSelect = nullptr
+    ) {
         auto ret = new UITouchOverlay();
         if (ret && ret->init()) {
             ret->m_items = items;
             ret->m_groupMode = groupMode;
             ret->m_onUpdate = onUpdate;
+            ret->m_onSelect = onSelect;
             ret->setTouchMode(kCCTouchesOneByOne);
             ret->setTouchPriority(-500);
             ret->setTouchEnabled(true);
@@ -62,7 +74,10 @@ public:
         for (auto& item : *m_items) {
             if (item.node && item.node->isVisible() && this->getBounds(item.node).containsPoint(tp)) {
                 m_draggedNode = item.node;
+                m_selectedItem = &item;
                 m_touchOffset = ccpSub(item.node->getPosition(), item.node->getParent()->convertToNodeSpace(tp));
+                if (m_onSelect) m_onSelect(m_selectedItem);
+                if (m_onUpdate) m_onUpdate();
                 return true;
             }
         }
