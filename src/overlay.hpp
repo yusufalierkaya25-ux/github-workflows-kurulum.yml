@@ -19,12 +19,14 @@ public:
     CCPoint m_touchOffset = {0, 0};
     std::function<void()> m_onUpdate;
     std::function<void(DragItem*)> m_onSelect;
+    std::function<void(CCNode*, CCPoint)> m_onDragDelta;
 
     static UITouchOverlay* create(
         std::vector<DragItem>* items,
         bool groupMode,
         std::function<void()> onUpdate,
-        std::function<void(DragItem*)> onSelect = nullptr
+        std::function<void(DragItem*)> onSelect = nullptr,
+        std::function<void(CCNode*, CCPoint)> onDragDelta = nullptr
     ) {
         auto ret = new UITouchOverlay();
         if (ret && ret->init()) {
@@ -32,6 +34,7 @@ public:
             ret->m_groupMode = groupMode;
             ret->m_onUpdate = onUpdate;
             ret->m_onSelect = onSelect;
+            ret->m_onDragDelta = onDragDelta;
             ret->setTouchMode(kCCTouchesOneByOne);
             ret->setTouchPriority(-500);
             ret->setTouchEnabled(true);
@@ -86,7 +89,10 @@ public:
 
     void ccTouchMoved(CCTouch* touch, CCEvent*) override {
         if (m_active && m_draggedNode) {
-            m_draggedNode->setPosition(ccpAdd(m_draggedNode->getParent()->convertToNodeSpace(touch->getLocation()), m_touchOffset));
+            CCPoint oldPos = m_draggedNode->getPosition();
+            CCPoint newPos = ccpAdd(m_draggedNode->getParent()->convertToNodeSpace(touch->getLocation()), m_touchOffset);
+            m_draggedNode->setPosition(newPos);
+            if (m_onDragDelta) m_onDragDelta(m_draggedNode, ccpSub(newPos, oldPos));
             if (m_onUpdate) m_onUpdate();
         }
     }
