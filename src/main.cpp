@@ -28,6 +28,9 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
             [this](DragItem* sel) {
                 if (m_fields->m_visToggleBtn && sel && sel->node)
                     m_fields->m_visToggleBtn->toggle(!sel->node->isVisible());
+            },
+            [this](CCNode* dragged, CCPoint delta) {
+                this->moveLinkedProfileNodes(dragged, delta);
             }
         );
         this->addChild(m_fields->m_overlay, 180);
@@ -87,6 +90,20 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
 
     void onDelayedCollect(float) { this->collectEditableItems(); this->loadUIPositions(); }
 
+    void moveLinkedProfileNodes(CCNode* dragged, CCPoint delta) {
+        if (!dragged) return;
+        std::string id = std::string(dragged->getID());
+        if (id.find("profile") == std::string::npos && id.find("username") == std::string::npos) return;
+
+        for (auto& item : m_fields->m_items) {
+            if (!item.node || item.node == dragged) continue;
+            std::string otherId = std::string(item.node->getID());
+            if (otherId.find("profile") != std::string::npos || otherId.find("username") != std::string::npos) {
+                item.node->setPosition(ccpAdd(item.node->getPosition(), delta));
+            }
+        }
+    }
+
     void collectEditableItems() {
         std::unordered_map<std::string, CCPoint> oldOrig;
         for (const auto& it : m_fields->m_items) oldOrig[it.key] = it.origPos;
@@ -129,6 +146,7 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
             }
         }
     }
+
     void repositionSiblings(CCNode* parentMenu) {
         if (!parentMenu) return;
         std::vector<DragItem*> siblings;
@@ -169,7 +187,6 @@ class $modify(MoveUIMenuLayer, MenuLayer) {
             }
         }
     }
-
     void loadUIPositions() {
         auto mod = Mod::get();
         std::set<CCNode*> parentsToReposition;
